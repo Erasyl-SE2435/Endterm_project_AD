@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Orders</title>
+
+<link rel="stylesheet" href="assets/style.css"/>
+<script src="assets/app.js"></script>
+
+<style>
+  .pill{
+    display:inline-block;
+    padding:3px 10px;
+    border-radius:999px;
+    font-size:12px;
+    border:1px solid rgba(255,255,255,0.15);
+    margin-left:6px;
+    opacity:0.95;
+  }
+  .pill.created{ background: rgba(255,255,255,0.06); }
+  .pill.paid{ background: rgba(31,122,58,0.45); }
+  .pill.shipped{ background: rgba(31,79,122,0.45); }
+  .pill.cancelled{ background: rgba(122,31,31,0.45); }
+
+  .btnRow{ display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; }
+  .muted{ opacity:0.75; }
+</style>
+</head>
+
+<body>
+<nav>
+  <a href="index.html">Home</a>
+  <a href="tvs.html">TVs</a>
+  <a href="brands.html">Brands</a>
+  <a href="orders.html">Orders</a>
+  <a href="stats.html">Stats</a>
+  <a href="login.html">Login</a>
+  <a href="#" onclick="clearToken(); alert('Logged out');">Logout</a>
+</nav>
+
+<div class="container">
+  <h1>Orders</h1>
+
+  <div class="card">
+    <p class="muted"><small>
+      Business logic: create → stock −, cancel → stock +, paid/shipped → affects statistics.
+    </small></p>
+  </div>
+
+  <!-- CREATE ORDER -->
+  <div class="card">
+    <h2>Create Order (user)</h2>
+
+    <label>TV</label>
+    <select id="tvSelect"></select>
+
+    <label>Quantity</label>
+    <input id="qty" type="number" min="1" value="1"/>
+
+    <button class="secondary" onclick="createOrder()">Create</button>
+
+    <p id="tvHint" class="muted"><small></small></p>
+  </div>
+
+  <div class="row">
+    <div class="card" style="flex:1">
+      <h2>My Orders</h2>
+      <div id="myOrders"></div>
+    </div>
+
+    <div class="card" style="flex:1">
+      <h2>All Orders (admin)</h2>
+      <div id="allOrders"></div>
+      <p class="muted"><small>Admin can update order status to paid/shipped.</small></p>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- helpers ---------- */
+function esc(s){ return String(s ?? "").replaceAll("<","&lt;").replaceAll(">","&gt;"); }
+function money(x){ return "$" + Number(x || 0).toFixed(2); }
+
+function normalizeArray(res){
+  // supports: [...] or {data:[...]} or {tvs:[...]} or {items:[...]} etc.
+  if(Array.isArray(res)) return res;
+  if(Array.isArray(res?.data)) return res.data;
+  if(Array.isArray(res?.tvs)) return res.tvs;
+  if(Array.isArray(res?.items)) return res.items;
+  if(Array.isArray(res?.orders)) return res.orders;
+  return [];
+}
+
+function statusPill(status){
+  const st = (status || "created");
+  return `<span class="pill ${esc(st)}">${esc(st)}</span>`;
+}
+
+/* ---------- TVs dropdown (robust) ---------- */
+async function loadTVs(){
+  try{
+    // Some APIs allow public read. If yours requires auth, switch false -> true.
+    const res = await api("/api/tvs","GET",null,false);
+    const tvs = normalizeArray(res);
+
+    if(!tvs.length){
+      tvSelect.innerHTML = `<option value="">No TVs found</option>`;
+      tvHint.innerHTML = `<small>No TVs found. Create TVs on the TVs page (admin).</small>`;
+      return;
+    }
+
+    tvSelect.innerHTML = tvs.map(t => {
+      const brandName = t.brand?.name || t.brandName || "";
+      const labelBrand = brandName ? ` (${brandName})` : "";
+      return `<option value="${t._id}">
+        ${esc(t.model)}${esc(labelBrand)} | stock=${t.stock} | ${money(t.price)}
+      </option>`;
+    }).join("");
+
+    tvHint.innerHTML = `<small>Tip: login as user (user/user123) to create orders.</small>`;
+  }catch(e){
+    // If your /api/tvs is protected, retry with auth:
+    try{
+      const res2 = await api("/api/tvs","GET",null,true);
+      const tvs2 = normalizeArray(res2);
+
+      if(!tvs2.length){
+        tvSelect.innerHTML = `<option value="">No TVs found</option>`;
+        tvHint.innerHTML = `<small>No TVs found. Create TVs on the TVs page (admin).</small>`;
+        return;
+      }
+
+      tvSelect.innerHTML = tvs2.map(t => {
+        const brandName = t.brand?.name || t.brandName || "";
+        const labelBrand = brandName ? ` (${brandName})` : "";
+        return `<option value="${t._id}">
+          ${esc(t.model)}${esc(labelBrand)} | stock=${t.stock} | ${money(t.price)}
+        </option>`;
+      }).join("");
+
+      tvHint.innerHTML = `<small>Loaded TVs with auth.</small>`;
+    }catch(e2){
+      tvSelect.innerHTML = `<option value="">Failed to load TVs</option>`;
+      tvHint.innerHTML = `<small>${esc(e2.message || e.message || "Failed to load TVs")}</small>`;
+    }
+  }
+}
+
+/* ---------- Create Order ---------- */
+async function createOrder(){
+  try{
+    if(!getToken()){
+      alert("Login required (user/user123)");
+      return;
+    }
+
+    const tvId = tvSelect.value;
+    const q = Number(qty.value);
+
+    if(!tvId){
+      alert("Select a TV");
+      return;
+    }
+    if(!Number.isFinite(q) || q < 1){
+      alert("Quantity must be >= 1");
+      return;
+    }
+
+    await api("/api/orders","POST",{ items:[{ tvId, qty:q }] },true);
+
+    alert("Order created");
+    await loadMyOrders();
+    await loadTVs(); // refresh stock
+  }catch(e){
+    alert(e.message || "Create order failed");
+  }
+}
+
+/* ---------- Render Orders ---------- */
+function renderOrders(el, orders, opts){
+  const { isMine, isAdmin } = opts;
+
+  if(!orders.length){
+    el.innerHTML = "<small class='muted'>No orders.</small>";
+    return;
+  }
+
+  el.innerHTML = orders.map(o => {
+    const status = o.status || "created";
+    const items = Array.isArray(o.items) ? o.items : [];
+    const itemsHtml = items.map(i => {
+      const name = i.modelSnapshot || i.tv?.model || "TV";
+      return `<li>${esc(name)} — qty: ${esc(i.qty)}</li>`;
+    }).join("") || "<li>—</li>";
+
+    const userLine = o.user?.username ? `<p class="muted"><small>User: ${esc(o.user.username)}</small></p>` : "";
+
+    // User cancel (only created)
+    const cancelBtn = (isMine && status === "created")
+      ? `<button class="danger" onclick="cancelOrder('${o._id}')">Cancel</button>`
+      : "";
+
+    // Admin status buttons (only created)
+    const adminBtns = (isAdmin && status === "created")
+      ? `
+        <button onclick="setStatus('${o._id}','paid')">Mark paid</button>
+        <button onclick="setStatus('${o._id}','shipped')">Mark shipped</button>
+      `
+      : "";
+
+    return `
+      <div class="card" style="margin-top:10px">
+        <p><b>Order:</b> ${esc(o._id)}</p>
+        ${userLine}
+        <p><b>Status:</b> ${statusPill(status)}</p>
+        <p><b>Total:</b> ${money(o.total)}</p>
+        <ul>${itemsHtml}</ul>
+        <div class="btnRow">
+          ${cancelBtn}
+          ${adminBtns}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+/* ---------- Load My Orders ---------- */
+async function loadMyOrders(){
+  try{
+    if(!getToken()){
+      myOrders.innerHTML = "<small class='muted'>Login to see your orders.</small>";
+      return;
+    }
+    const res = await api("/api/orders/my","GET",null,true);
+    const orders = normalizeArray(res);
+    renderOrders(myOrders, orders, { isMine:true, isAdmin:false });
+  }catch(e){
+    myOrders.innerHTML = `<small class='muted'>${esc(e.message || "Failed to load my orders")}</small>`;
+  }
+}
+
+/* ---------- Load All Orders (Admin) ---------- */
+async function loadAllOrdersAdmin(){
+  try{
+    if(!getToken()){
+      allOrders.innerHTML = "<small class='muted'>Admin only (login first).</small>";
+      return;
+    }
+    const res = await api("/api/orders","GET",null,true);
+    const orders = normalizeArray(res);
+    renderOrders(allOrders, orders, { isMine:false, isAdmin:true });
+  }catch(e){
+    allOrders.innerHTML = "<small class='muted'>Admin only.</small>";
+  }
+}
+
+/* ---------- Cancel Order (user) ---------- */
+async function cancelOrder(id){
+  if(!confirm("Cancel this order?")) return;
+
+  try{
+    await api(`/api/orders/${id}/cancel`,"DELETE",null,true);
+    alert("Order cancelled (stock restored)");
+    await loadMyOrders();
+    await loadTVs();
+  }catch(e){
+    alert(e.message || "Cancel failed");
+  }
+}
+
+/* ---------- Admin set status (paid/shipped) ---------- */
+async function setStatus(id, status){
+  try{
+    await api(`/api/orders/${id}/status`,"PATCH",{ status },true);
+    alert("Status updated");
+    await loadAllOrdersAdmin();
+  }catch(e){
+    alert(e.message || "Status update failed");
+  }
+}
+
+/* ---------- init ---------- */
+async function loadAll(){
+  await loadTVs();
+  await loadMyOrders();
+  await loadAllOrdersAdmin();
+}
+loadAll();
+</script>
+
+</body>
+</html>

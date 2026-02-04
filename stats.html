@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Stats</title>
+  <link rel="stylesheet" href="assets/style.css" />
+  <script src="assets/app.js"></script>
+  <style>
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+    th { opacity: 0.85; font-weight: 600; }
+    .muted { opacity: 0.7; }
+    .pill { display:inline-block; padding:2px 8px; border-radius:999px; border:1px solid rgba(255,255,255,0.12); font-size:12px; opacity:0.9; }
+    .right { text-align:right; }
+    .two { display:grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 900px){ .two { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<nav>
+  <a href="index.html">Home</a>
+  <a href="tvs.html">TVs</a>
+  <a href="brands.html">Brands</a>
+  <a href="orders.html">Orders</a>
+  <a href="stats.html">Stats</a>
+  <a href="login.html">Login</a>
+  <a href="#" onclick="clearToken(); alert('Logged out');">Logout</a>
+</nav>
+
+<div class="container">
+  <h1>Admin Stats</h1>
+
+  <div class="card">
+    <p class="muted">
+      Stats endpoints use aggregation pipelines (admin only). For <b>Top Selling</b> & <b>Revenue Monthly</b>
+      you need orders with status <span class="pill">paid</span> or <span class="pill">shipped</span>.
+    </p>
+    <button onclick="loadAll()">Load all stats (admin)</button>
+  </div>
+
+  <div class="two">
+    <div class="card">
+      <h2>Brand Inventory</h2>
+      <div id="brandInv"></div>
+    </div>
+
+    <div class="card">
+      <h2>Top Selling</h2>
+      <div id="topSell"></div>
+    </div>
+  </div>
+
+  <div class="two">
+    <div class="card">
+      <h2>Ratings</h2>
+      <div id="ratings"></div>
+    </div>
+
+    <div class="card">
+      <h2>Revenue Monthly</h2>
+      <div id="revMonthly"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+function money(x){
+  const n = Number(x || 0);
+  return "$" + n.toFixed(2);
+}
+
+function esc(s){
+  return String(s ?? "").replaceAll("<","&lt;").replaceAll(">","&gt;");
+}
+
+function noData(el, msg="No data yet."){
+  el.innerHTML = `<p class="muted"><small>${esc(msg)}</small></p>`;
+}
+
+function table(headers, rows){
+  return `
+    <table>
+      <thead>
+        <tr>${headers.map(h => `<th>${esc(h)}</th>`).join("")}</tr>
+      </thead>
+      <tbody>
+        ${rows.join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+async function loadAll(){
+  try{
+    requireLogin();
+
+    // 1) Brand Inventory
+    const bi = await api("/api/stats/brand-inventory","GET",null,true);
+    if(!Array.isArray(bi) || bi.length === 0){
+      noData(brandInv, "No brand inventory data.");
+    } else {
+      const rows = bi.map(x => `
+        <tr>
+          <td><code>${esc(x._id)}</code></td>
+          <td class="right">${money(x.avgPrice)}</td>
+          <td class="right">${money(x.inventoryValue)}</td>
+          <td class="right">${esc(x.modelsCount)}</td>
+        </tr>
+      `);
+      brandInv.innerHTML = table(
+        ["Brand (id)", "Avg Price", "Inventory Value", "Models"],
+        rows
+      );
+    }
+
+    // 2) Top Selling
+    const ts = await api("/api/stats/top-selling?limit=5","GET",null,true);
+    if(!Array.isArray(ts) || ts.length === 0){
+      noData(topSell, "No top-selling data yet. Create orders and set status to paid/shipped.");
+    } else {
+      const rows = ts.map(x => `
+        <tr>
+          <td>${esc(x.model)}</td>
+          <td class="right">${esc(x.soldQty)}</td>
+          <td class="right">${money(x.revenue)}</td>
+          <td><code>${esc(x.tvId)}</code></td>
+        </tr>
+      `);
+      topSell.innerHTML = table(
+        ["Model", "Sold Qty", "Revenue", "TV id"],
+        rows
+      );
+    }
+
+    // 3) Ratings
+    const rt = await api("/api/stats/ratings","GET",null,true);
+    if(!Array.isArray(rt) || rt.length === 0){
+      noData(ratings, "No ratings data.");
+    } else {
+      const rows = rt.map(x => {
+        const cnt = Number(x.reviewsCount || 0);
+        const avg = (x.avgRating === null || x.avgRating === undefined) ? null : Number(x.avgRating);
+        const ratingText = (cnt === 0) ? `<span class="muted">No reviews yet</span>` : avg.toFixed(2);
+
+        return `
+          <tr>
+            <td>${esc(x.model)}</td>
+            <td class="right">${ratingText}</td>
+            <td class="right">${esc(cnt)}</td>
+            <td><code>${esc(x._id)}</code></td>
+          </tr>
+        `;
+      });
+      ratings.innerHTML = table(
+        ["Model", "Avg Rating", "Reviews", "TV id"],
+        rows
+      );
+    }
+
+    // 4) Revenue Monthly
+    const rm = await api("/api/stats/revenue-monthly","GET",null,true);
+    if(!Array.isArray(rm) || rm.length === 0){
+      noData(revMonthly, "No revenue data yet. Need paid/shipped orders.");
+    } else {
+      const rows = rm.map(x => {
+        const y = x._id?.year ?? "?";
+        const m = String(x._id?.month ?? "?").padStart(2,"0");
+        return `
+          <tr>
+            <td>${esc(y)}-${esc(m)}</td>
+            <td class="right">${esc(x.orders)}</td>
+            <td class="right">${money(x.revenue)}</td>
+          </tr>
+        `;
+      });
+      revMonthly.innerHTML = table(
+        ["Month", "Orders", "Revenue"],
+        rows
+      );
+    }
+
+  }catch(e){
+    alert(e.message || "Failed to load stats");
+  }
+}
+</script>
+
+</body>
+</html>

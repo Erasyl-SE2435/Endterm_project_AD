@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Brands</title>
+
+  <link rel="stylesheet" href="assets/style.css" />
+  <script src="assets/app.js"></script>
+</head>
+<body>
+
+<nav>
+  <a href="index.html">Home</a>
+  <a href="tvs.html">TVs</a>
+  <a href="brands.html">Brands</a>
+  <a href="orders.html">Orders</a>
+  <a href="stats.html">Stats</a>
+  <a href="login.html">Login</a>
+  <a href="#" onclick="clearToken(); alert('Logged out');">Logout</a>
+</nav>
+
+<div class="container">
+  <h1>Brands</h1>
+
+  <!-- CREATE BRAND -->
+  <div class="card">
+    <h2>Create brand (admin only)</h2>
+
+    <label>Brand name</label>
+    <input id="brandName" placeholder="Brand name" />
+
+    <label>Country</label>
+    <input id="brandCountry" placeholder="Country" />
+
+    <button class="secondary" onclick="createBrand()">Create</button>
+
+    <p><small>Login as admin to create/update/delete brands.</small></p>
+  </div>
+
+  <!-- LIST -->
+  <div id="list" class="row"></div>
+</div>
+
+<script>
+/* ================= LOAD BRANDS ================= */
+async function load(){
+  try{
+    const brands = await api("/api/brands");
+
+    list.innerHTML = brands.map(b => `
+      <div class="card">
+        <h2 style="margin:0">
+          ${b.name}
+          ${b.country ? `<span class="badge">${b.country}</span>` : ""}
+        </h2>
+
+        <small>${b._id}</small><br/><br/>
+
+        <button class="danger" onclick="delBrand('${b._id}')">
+          Delete (admin)
+        </button>
+      </div>
+    `).join("");
+  }catch(e){
+    alert(e.message);
+  }
+}
+
+/* ================= CREATE BRAND ================= */
+async function createBrand(){
+  try{
+    const name = document.getElementById("brandName").value.trim();
+    const country = document.getElementById("brandCountry").value.trim();
+
+    if(!name){
+      alert("Brand name is required");
+      return;
+    }
+
+    await api(
+      "/api/brands",
+      "POST",
+      { name, country },
+      true
+    );
+
+    document.getElementById("brandName").value = "";
+    document.getElementById("brandCountry").value = "";
+
+    await load();
+  }catch(e){
+    alert(e.message);
+  }
+}
+
+/* ================= DELETE BRAND ================= */
+async function delBrand(id){
+  if(!confirm("Delete this brand?")) return;
+
+  try{
+    await api("/api/brands/" + id, "DELETE", null, true);
+    await load();
+  }catch(e){
+    alert(e.message);
+  }
+}
+
+/* ================= INIT ================= */
+load();
+</script>
+
+</body>
+</html>

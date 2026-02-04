@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>TVs</title>
+
+  <link rel="stylesheet" href="assets/style.css"/>
+  <script src="assets/app.js"></script>
+</head>
+<body>
+
+<nav>
+  <a href="index.html">Home</a>
+  <a href="tvs.html">TVs</a>
+  <a href="brands.html">Brands</a>
+  <a href="orders.html">Orders</a>
+  <a href="stats.html">Stats</a>
+  <a href="login.html">Login</a>
+  <a href="#" onclick="clearToken(); alert('Logged out');">Logout</a>
+</nav>
+
+<div class="container">
+  <h1>TVs</h1>
+
+  <!-- CREATE TV -->
+  <div class="card">
+    <h2>Create TV (admin only)</h2>
+
+    <label>Model</label>
+    <input id="model" placeholder="e.g. Test TV"/>
+
+    <label>Price</label>
+    <input id="price" type="number" placeholder="e.g. 999"/>
+
+    <label>Size (inches)</label>
+    <input id="size" type="number" placeholder="e.g. 55"/>
+
+    <label>Resolution</label>
+    <input id="resolution" placeholder="e.g. 4K"/>
+
+    <label>Brand</label>
+    <select id="brandSelect"></select>
+
+    <label>Stock</label>
+    <input id="stock" type="number" placeholder="e.g. 5"/>
+
+    <button class="secondary" onclick="createTV()">Create</button>
+    <p><small>Advanced update: stock uses $inc (PATCH /api/tvs/:id/stock).</small></p>
+  </div>
+
+  <div id="list" class="row"></div>
+</div>
+
+<script>
+/* Helper: normalize API responses to arrays */
+function asArray(res, keys){
+  if (Array.isArray(res)) return res;
+  if (res && typeof res === "object"){
+    for (const k of keys){
+      if (Array.isArray(res[k])) return res[k];
+    }
+  }
+  return [];
+}
+
+/* ================= LOAD ================= */
+async function load(){
+  try{
+    const tvsRes = await api("/api/tvs");
+    const brandsRes = await api("/api/brands");
+
+    const tvs = asArray(tvsRes, ["tvs","items","data","results"]);
+    const brands = asArray(brandsRes, ["brands","items","data","results"]);
+
+    // Fill brand dropdown
+    brandSelect.innerHTML = brands.map(b =>
+      `<option value="${b._id}">${b.name}</option>`
+    ).join("");
+
+    // Render TVs
+    list.innerHTML = tvs.map(tv => {
+      const brandName = tv.brand?.name || tv.brandName || tv.brand || "—";
+      const res = tv.resolution || "";
+      return `
+        <div class="card">
+          <h2>${tv.model} ${res ? `<span class="badge">${res}</span>` : ""}</h2>
+          <p>Brand: ${brandName}</p>
+          <p>Size: ${tv.size}" | Stock: ${tv.stock} | Price: $${tv.price}</p>
+
+          <button onclick="incStock('${tv._id}', 1)">+1 Stock</button>
+          <button onclick="incStock('${tv._id}', -1)">-1 Stock</button>
+          <button class="danger" onclick="deleteTV('${tv._id}')">Delete (admin)</button>
+        </div>
+      `;
+    }).join("");
+  }catch(e){
+    alert(e.message || "Failed to load TVs");
+  }
+}
+
+/* ================= CREATE ================= */
+async function createTV(){
+  try{
+    const payload = {
+      model: document.getElementById("model").value.trim(),
+      price: Number(document.getElementById("price").value),
+      size: Number(document.getElementById("size").value),
+      resolution: document.getElementById("resolution").value.trim(),
+      brand: document.getElementById("brandSelect").value, // ✅ ObjectId
+      stock: Number(document.getElementById("stock").value)
+    };
+
+    if(!payload.model){
+      alert("Model is required");
+      return;
+    }
+    if(!payload.brand){
+      alert("Brand is required");
+      return;
+    }
+
+    await api("/api/tvs", "POST", payload, true);
+
+    // Clear inputs
+    document.getElementById("model").value = "";
+    document.getElementById("price").value = "";
+    document.getElementById("size").value = "";
+    document.getElementById("resolution").value = "";
+    document.getElementById("stock").value = "";
+
+    await load();
+  }catch(e){
+    alert(e.message || "Create TV failed");
+  }
+}
+
+/* ================= UPDATE STOCK ($inc) ================= */
+async function incStock(id, delta){
+  try{
+    await api(`/api/tvs/${id}/stock`, "PATCH", { delta }, true);
+    await load();
+  }catch(e){
+    alert(e.message || "Stock update failed");
+  }
+}
+
+/* ================= DELETE ================= */
+async function deleteTV(id){
+  if(!confirm("Delete this TV?")) return;
+  try{
+    await api(`/api/tvs/${id}`, "DELETE", null, true);
+    await load();
+  }catch(e){
+    alert(e.message || "Delete failed");
+  }
+}
+
+/* ================= INIT ================= */
+load();
+</script>
+
+</body>
+</html>
